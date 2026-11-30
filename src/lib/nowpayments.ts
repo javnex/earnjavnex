@@ -197,8 +197,13 @@ export async function getNowpaymentsAuthToken(forceRefresh = false): Promise<str
       const retryAfter = res.headers.get("retry-after");
       const detail = errText.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim().slice(0, 140);
       const waitHint = retryAfter ? ` Retry-After: ${retryAfter}s.` : "";
+      const routeMode = authProxyUrl
+        ? "auth-proxy"
+        : apiUrl !== "https://api.nowpayments.io/v1"
+        ? "custom-api"
+        : "direct-cf";
       throw new Error(
-        `NOWPayments auth rate-limited (429 Too Many Requests).${waitHint} Cloudflare Worker shared egress IPs are throttled by api.nowpayments.io/v1/auth${detail ? ` [${detail}]` : ""}. Configure NOWPAYMENTS_AUTH_PROXY_URL or NOWPAYMENTS_API_URL via a static non-Cloudflare relay to avoid Worker IP throttling.`
+        `NOWPayments auth rate-limited (429 Too Many Requests, via=${routeMode}).${waitHint}${detail ? ` [${detail}]` : ""}`
       );
     }
     throw new Error(`NOWPayments auth failed (${res.status}): ${errText.slice(0, 200)}`);
