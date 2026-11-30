@@ -339,6 +339,14 @@ export async function executeNowpaymentsPayout(params: {
     };
   }
 
+  if (!twoFaSecret) {
+    return {
+      success: false,
+      error:
+        "NOWPAYMENTS_2FA_SECRET is missing in the active Cloudflare Worker environment. Add it as an encrypted Secret so payouts can auto-verify.",
+    };
+  }
+
   try {
     const callbackUrl = `${
       getEnv("NEXTAUTH_URL") || "https://earn.javnex.in"
