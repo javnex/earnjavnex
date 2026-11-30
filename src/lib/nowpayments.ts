@@ -393,23 +393,34 @@ export async function executeNowpaymentsPayout(params: {
     const payoutId = item?.id ? String(item.id) : undefined;
 
     if (twoFaSecret && batchId) {
-      const totpCode = generateTOTP(twoFaSecret);
+      const submitVerify = async (authToken: string) =>
+        fetch(`${apiUrl}/payout/${batchId}/verify`, {
+          method: "POST",
+          headers: {
+            "x-api-key": apiKey,
+            Authorization: `Bearer ${authToken}`,
+            "Content-Type": "application/json",
+            ...getProxyHeaders(),
+          },
+          body: JSON.stringify({
+            verification_code: generateTOTP(twoFaSecret),
+          }),
+        });
 
-      const verifyRes = await fetch(`${apiUrl}/payout/${batchId}/verify`, {
-        method: "POST",
-        headers: {
-          "x-api-key": apiKey,
-          Authorization: `Bearer ${token}`,
-          "Content-Type": "application/json",
-          ...getProxyHeaders(),
-        },
-        body: JSON.stringify({
-          verification_code: totpCode,
-        }),
-      });
+      let verifyRes = await submitVerify(token);
+      if (verifyRes.status === 401) {
+        await verifyRes.body?.cancel().catch(() => {});
+        token = await getNowpaymentsAuthToken(true);
+        verifyRes = await submitVerify(token);
+      }
 
       if (!verifyRes.ok) {
-        console.warn("2FA TOTP verification warning:", await verifyRes.text());
+        const verifyErrText = await verifyRes.text().catch(() => "");
+        if (!/already\s+verified/i.test(verifyErrText)) {
+          throw new Error(
+            `NOWPayments 2FA verification failed (${verifyRes.status}): ${verifyErrText || "Invalid 2FA TOTP code or secret"}`
+          );
+        }
       }
     }
 

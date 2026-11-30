@@ -4,7 +4,7 @@ import authOptions, { isAdminEmail } from "@/lib/auth";
 import prisma from "@/lib/prisma";
 import { getSupabaseAdmin } from "@/lib/supabase";
 import { executeNowpaymentsPayout, getLiveUsdtInrRate } from "@/lib/nowpayments";
-import { sendWithdrawalInitiatedEmail } from "@/lib/email";
+import { sendWithdrawalConfirmationEmail } from "@/lib/mailer";
 import { z } from "zod";
 
 const withdrawalSchema = z.object({
@@ -281,21 +281,30 @@ export async function POST(req: Request) {
       .update({ isWithdrawing: false, updatedAt: new Date().toISOString() })
       .eq("id", userId);
 
-    // Send automated email confirmation
+    // Send automated email confirmation via Workers-compatible HTTPS mailer
     const userEmail = (session.user as any)?.email;
     const userName = (session.user as any)?.name;
     if (userEmail) {
-      sendWithdrawalInitiatedEmail({
-        toEmail: userEmail,
-        userName,
-        withdrawalId,
-        amountInr: withdrawAmount,
-        bufferedInr,
-        usdtAmount,
-        network: chosenNetwork,
-        walletAddress,
-        txHash: payoutResult.txHash,
-      }).catch((err) => console.error("Withdrawal email dispatch error:", err));
+      try {
+        const emailSent = await sendWithdrawalConfirmationEmail(userEmail, {
+          userName,
+          withdrawalId,
+          amountInr: withdrawAmount,
+          bufferedInr,
+          usdtAmount,
+          network: chosenNetwork,
+          walletAddress,
+          txHash: payoutResult.txHash,
+        });
+        if (emailSent) {
+          await supabase
+            .from("Withdrawal")
+            .update({ withdrawal_email_sent_at: new Date().toISOString() })
+            .eq("id", withdrawalId);
+        }
+      } catch (err) {
+        console.error("Withdrawal email dispatch error:", err);
+      }
     }
 
     return NextResponse.json(
